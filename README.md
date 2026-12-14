@@ -12,6 +12,7 @@ Specifica completa: [Specifica app Runner](https://claude.ai/artifact/6NfdVmcqgE
 | `src/api`, `src/state`, `src/ui` | Client dell'API, sessione, componenti grafici |
 | `server` | API Node (Hono + SQLite): account, task, offerte, pagamenti, prove, chat, recensioni, contestazioni |
 | `shared` | Codice comune: tipi dell'API, regole su stati, importi, annullamenti e articoli vietati |
+| `assets` | Icona e schermata di avvio, generate da `assets/source` con `node assets/source/variants.mjs` |
 
 ## Provarla con Expo Go
 
