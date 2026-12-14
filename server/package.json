@@ -1,0 +1,23 @@
+{
+  "name": "runner-server",
+  "private": true,
+  "description": "Backend API di Runner: account, task, offerte, pagamenti protetti, chat e recensioni.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --watch --disable-warning=ExperimentalWarning src/index.ts",
+    "start": "node --disable-warning=ExperimentalWarning src/index.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test src/**/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^5.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

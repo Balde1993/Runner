@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "Codice condiviso tra app e server: tipi dell'API, regole dei task e degli importi.",
+  "type": "module"
+}

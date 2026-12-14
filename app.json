@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "Runner",
+    "slug": "runner",
+    "scheme": "runner",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "bundleIdentifier": "it.runnerapp.app",
+      "usesAppleSignIn": true
+    },
+    "android": {
+      "package": "it.runnerapp.app",
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Runner usa le foto per lo scontrino e la prova di consegna.",
+          "cameraPermission": "Runner usa la fotocamera per fotografare lo scontrino e la consegna.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0f7a5a"
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "resizeMode": "contain",
+          "backgroundColor": "#0f7a5a"
+        }
+      ],
+      "expo-apple-authentication",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.SOSTITUISCI-CON-IOS-URL-SCHEME"
+        }
+      ]
+    ]
+  }
+}
