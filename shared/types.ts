@@ -117,6 +117,21 @@ export interface ReviewView {
 /** How the signed-in person relates to a task. */
 export type TaskRole = 'owner' | 'runner' | 'candidate' | 'viewer';
 
+export interface ContactView {
+  myPhoneShared: boolean;
+  otherName: string;
+  /** Only if the other party chose to share it. */
+  otherPhone: string | null;
+}
+
+export interface NotificationView {
+  id: number;
+  title: string;
+  body: string;
+  url: string;
+  createdAt: number;
+}
+
 /** A town (comune) picked in the task form. `bbox`: [minLon, minLat, maxLon, maxLat]. */
 export interface CityPlace {
   name: string;
@@ -173,6 +188,10 @@ export interface TaskView extends TaskSummary {
   money: MoneyView | null;
   proofs: ProofView[];
   startedAt: number | null;
+  /** When the runner marked the goods as collected. */
+  pickedUpAt: number | null;
+  /** Phone numbers between user and chosen runner; null for others or outside the active states. */
+  contact: ContactView | null;
   deliveredAt: number | null;
   completedAt: number | null;
   /** When the payment is captured automatically if the user does nothing. */

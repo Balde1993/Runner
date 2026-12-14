@@ -3,14 +3,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hono, type Context } from 'hono';
 import { ACTIVE_STATUSES } from '../../shared/rules.ts';
-import type { ChatThread } from '../../shared/types.ts';
+import type { ChatThread, NotificationView } from '../../shared/types.ts';
 import type { DB, Row } from './db.ts';
 import { IdTokenError, type Identity, type VerifyIdToken } from './oidc.ts';
 import type { PlacesProvider } from './places.ts';
 import { isPushToken, MAX_DEVICES } from './push.ts';
 import {
   acceptOffer, addProof, answerRequest, cancelTask, complete, confirmPayment, createTask, deliver, Fail, getTask, makeOffer, openDispute,
-  replyReview, resolveDispute, sendMessage, startTask, submitReview, withdrawOffer, type Ctx,
+  pickUp, replyReview, resolveDispute, sendMessage, sharePhone, startTask, submitReview, withdrawOffer, type Ctx,
 } from './tasks.ts';
 import { meView, messageView, publicUser, reviewView, roleOf, shortName, summary, taskView, VISIBLE_REVIEW_SQL } from './views.ts';
 
@@ -143,7 +143,23 @@ export function createApp({ ctx, secret, uploadsDir, verifyIdToken, sms, demo, a
     c.set('tokenHash', th);
     await next();
   };
-  for (const p of ['/auth/logout', '/me', '/me/*', '/push/*', '/tasks', '/tasks/*', '/payments/*', '/messages/*', '/chats', '/users/*', '/reviews/*', '/reports', '/places/*'] as const) app.use(p, requireUser);
+  for (const p of ['/auth/logout', '/me', '/me/*', '/push/*', '/tasks', '/tasks/*', '/payments/*', '/messages/*', '/chats', '/users/*', '/reviews/*', '/reports', '/places/*', '/notifications'] as const) app.use(p, requireUser);
+
+  /**
+   * My notifications after `after` (an id), oldest first. The app reads them while open and shows
+   * them on the phone when push can't reach it. Without `after`: the latest id only, as a start.
+   */
+  app.get('/notifications', (c) => {
+    const me = c.get('userId');
+    const after = Number(c.req.query('after'));
+    if (!Number.isInteger(after) || after < 0) {
+      const last = db.prepare('SELECT MAX(id) AS id FROM notifications WHERE user_id = ?').get(me) as Row;
+      return c.json({ lastId: Number(last.id ?? 0), notifications: [] });
+    }
+    const rows = db.prepare('SELECT * FROM notifications WHERE user_id = ? AND id > ? ORDER BY id LIMIT 20').all(me, after) as Row[];
+    const notifications: NotificationView[] = rows.map((r) => ({ id: Number(r.id), title: String(r.title), body: String(r.body), url: String(r.url), createdAt: Number(r.created_at) }));
+    return c.json({ lastId: notifications.at(-1)?.id ?? after, notifications });
+  });
 
   // Autocomplete for the task form: the town first, then addresses or businesses inside it.
   const placesCall = async <T>(c: Context<Env>, fn: (p: PlacesProvider, q: string) => Promise<T[]>) => {
@@ -330,6 +346,8 @@ export function createApp({ ctx, secret, uploadsDir, verifyIdToken, sms, demo, a
   });
   act('/tasks/:id/accept', async (me, id, b) => ({ paymentId: await acceptOffer(ctx, me, id, Number(b.offerId), b.budgetCents) }));
   act('/tasks/:id/start', (me, id) => startTask(ctx, me, id));
+  act('/tasks/:id/pickup', (me, id) => pickUp(ctx, me, id));
+  act('/tasks/:id/contact', (me, id, b) => sharePhone(ctx, me, id, b.share));
   act('/tasks/:id/proofs', (me, id, b) => addProof(ctx, me, id, b as never));
   act('/tasks/:id/deliver', (me, id) => deliver(ctx, me, id));
   act('/tasks/:id/confirm', (me, id) => complete(ctx, id, { ownerId: me }));

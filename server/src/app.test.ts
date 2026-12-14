@@ -7,6 +7,7 @@ import { createApp } from './app.ts';
 import { openDb } from './db.ts';
 import { demoBots, seedDemo } from './demo.ts';
 import { createSimulatedProvider, type PaymentProvider } from './payments.ts';
+import { createNotifier } from './push.ts';
 import { runJobs, type Ctx } from './tasks.ts';
 
 const MIN = 60_000;
@@ -23,7 +24,7 @@ function setup(opts: { bots?: boolean } = {}) {
     void: async () => { calls.push('void'); },
   };
   const codes: string[] = [];
-  const ctx: Ctx = { db, now: () => clock, payments, feePct: 10, notify: () => {}, events: {} };
+  const ctx: Ctx = { db, now: () => clock, payments, feePct: 10, notify: createNotifier(db, undefined, () => clock), events: {} };
   seedDemo(db, clock);
   if (opts.bots) ctx.events = demoBots(() => ctx, () => 0);
   const app = createApp({ ctx, secret: 'x', uploadsDir: mkdtempSync(join(tmpdir(), 'runner-')), sms: async (_p, c) => { codes.push(c); }, demo: true, adminToken: 'admin' });
@@ -102,6 +103,49 @@ test('whole flow: publish, offer, accept, pay, receipt, deliver, confirm, review
   assert.equal((await s.call('GET', `/users/${gid}`, paolo)).json.reviews.length, 0);
   await s.call('POST', `/tasks/${id}/review`, giulia, { stars: 5 });
   assert.equal((await s.call('GET', `/users/${gid}`, paolo)).json.reviews.length, 1);
+});
+
+test('instant accept, pickup, shared phone numbers and the notifications they send', async () => {
+  const s = setup();
+  const giulia = await s.login('Giulia');
+  const paolo = await s.login('Paolo');
+  const now = s.ctx.now();
+  const start = (await s.call('GET', '/notifications', giulia)).json.lastId as number;
+
+  const id = (await s.call('POST', '/tasks', giulia, newTask(now, { instantAccept: true, budgetCents: 2000 }))).json.task.id;
+  // Paolo offers the maximum: he takes the task, and Giulia hears it.
+  const off = await s.call('POST', `/tasks/${id}/offers`, paolo, { feeCents: 800, etaAt: now + 60 * MIN });
+  assert.equal(off.json.task.status, 'assigned');
+  let feed = (await s.call('GET', `/notifications?after=${start}`, giulia)).json;
+  assert.deepEqual(feed.notifications.map((n: { title: string }) => n.title), ['Un runner ha accettato il tuo task']);
+
+  // Phone numbers: hidden until shared, one way at a time.
+  let g = (await s.call('GET', `/tasks/${id}`, giulia)).json.task;
+  assert.deepEqual(g.contact, { myPhoneShared: false, otherName: 'Paolo B.', otherPhone: null });
+  const shared = await s.call('POST', `/tasks/${id}/contact`, paolo, { share: true });
+  assert.equal(shared.json.task.contact.myPhoneShared, true);
+  assert.equal(shared.json.task.contact.otherPhone, null, 'Giulia has not shared hers');
+  g = (await s.call('GET', `/tasks/${id}`, giulia)).json.task;
+  assert.match(g.contact.otherPhone, /^\+39\d+$/);
+  // Pickup only while in progress, then Giulia is told.
+  assert.equal((await s.call('POST', `/tasks/${id}/pickup`, paolo)).json.error, 'wrong_state');
+  const pay = g.payments[0].id;
+  await s.call('POST', `/payments/${pay}/confirm`, giulia);
+  await s.call('POST', `/tasks/${id}/start`, paolo);
+  const picked = await s.call('POST', `/tasks/${id}/pickup`, paolo);
+  assert.equal(picked.json.task.pickedUpAt, now);
+  assert.equal((await s.call('POST', `/tasks/${id}/pickup`, giulia)).json.error, 'forbidden');
+
+  feed = (await s.call('GET', `/notifications?after=${feed.lastId}`, giulia)).json;
+  assert.deepEqual(feed.notifications.map((n: { title: string }) => n.title), ['Numero condiviso', 'Il runner è partito', 'Ritirato']);
+  assert.equal(feed.notifications[2].url, `/task/${id}`);
+
+  // The runner steps back: the numbers stop being shared.
+  await s.call('POST', `/tasks/${id}/cancel`, paolo);
+  g = (await s.call('GET', `/tasks/${id}`, giulia)).json.task;
+  assert.equal(g.status, 'open');
+  assert.equal(g.contact, null);
+  assert.equal(s.db.prepare('SELECT runner_phone_shared AS x FROM tasks WHERE id = ?').get(id)!.x, 0);
 });
 
 test('prohibited and age-restricted items cannot be published', async () => {

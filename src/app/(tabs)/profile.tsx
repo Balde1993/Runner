@@ -8,6 +8,46 @@ import { useLive } from '@/ui/hooks';
 import { Button, C, Card, ErrorText, Field, H2, P, Row, Small, Title } from '@/ui/kit';
 import { ProfileHeader, ReviewItem } from '@/ui/Reviews';
 
+/** A new mobile number, verified with an SMS code like the first one. */
+function PhoneChange({ onDone }: { onDone: () => void }) {
+  const { setMe } = useApp();
+  const [phone, setPhone] = useState('');
+  const [code, setCode] = useState('');
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const run = async (fn: () => Promise<void>) => {
+    setErr('');
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ gap: 10 }}>
+      <Field label="Nuovo numero di cellulare" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="333 123 4567" autoComplete="tel" textContentType="telephoneNumber" editable={!sent} />
+      {sent ? (
+        <>
+          <Field label="Codice ricevuto via SMS" value={code} onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} autoFocus />
+          {__DEV__ ? <Small>In sviluppo l’SMS non parte: il codice compare nel terminale del server.</Small> : null}
+          <ErrorText>{err}</ErrorText>
+          <Button label="Verifica" busy={busy} onPress={() => run(async () => { setMe((await api.phoneVerify(code)).user); onDone(); })} />
+        </>
+      ) : (
+        <>
+          <ErrorText>{err}</ErrorText>
+          <Button label="Invia il codice" busy={busy} onPress={() => run(async () => { await api.phoneStart(phone); setSent(true); })} />
+        </>
+      )}
+      <Button label="Annulla" variant="ghost" onPress={onDone} />
+    </View>
+  );
+}
+
 /** My public profile and reviews, runner activation, settings. */
 export default function Profile() {
   const { me, setMe, logout, deleteAccount } = useApp();
@@ -16,6 +56,7 @@ export default function Profile() {
   const [name, setName] = useState(me?.name ?? '');
   const [city, setCity] = useState(me?.city ?? '');
   const [err, setErr] = useState('');
+  const [changingPhone, setChangingPhone] = useState(false);
   if (!me) return null;
 
   const save = async () => {
@@ -60,10 +101,13 @@ export default function Profile() {
             <>
               <Row label="Nome" value={me.name ?? '—'} />
               <Row label="Città" value={me.city ?? '—'} />
-              <Row label="Telefono" value={me.phone ?? 'non verificato'} />
+              <Row label="Cellulare" value={me.phone ?? 'non verificato'} />
               {me.email ? <Row label="Email" value={me.email} /> : null}
-              <Small>Indirizzo e telefono non sono mai visibili agli altri.</Small>
+              <Small>Il cellulare lo vede solo chi scegli tu, task per task, con «Condividi il mio numero».</Small>
               <Button label="Modifica" variant="outline" onPress={() => setEditing(true)} />
+              {changingPhone ? <PhoneChange onDone={() => setChangingPhone(false)} /> : (
+                <Button label="Cambia numero di cellulare" variant="ghost" onPress={() => setChangingPhone(true)} />
+              )}
             </>
           )}
         </Card>

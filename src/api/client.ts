@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
-import type { ChatThread, CityPlace, Me, Place, MessageView, PublicUser, ReviewView, TaskSummary, TaskView } from '@shared/types';
+import type { ChatThread, CityPlace, Me, NotificationView, Place, MessageView, PublicUser, ReviewView, TaskSummary, TaskView } from '@shared/types';
 
 export class ApiError extends Error {
   status: number;
@@ -109,6 +109,10 @@ export const api = {
   user: (id: string) => request<{ user: PublicUser; reviews: ReviewView[] }>('GET', `/users/${id}`),
   reply: (reviewId: number, text: string) => request<{ ok: true }>('POST', `/reviews/${reviewId}/reply`, { text }),
   report: (objectType: 'task' | 'user' | 'message' | 'review', objectId: string, reason: string) => request<{ ok: true }>('POST', '/reports', { objectType, objectId, reason }),
+
+  pickUp: (id: string) => request<T>('POST', `/tasks/${id}/pickup`),
+  shareContact: (id: string, share: boolean) => request<T>('POST', `/tasks/${id}/contact`, { share }),
+  notifications: (after?: number) => request<{ lastId: number; notifications: NotificationView[] }>('GET', `/notifications${after === undefined ? '' : `?after=${after}`}`),
 
   cities: (q: string) => request<{ results: CityPlace[] }>('GET', `/places/cities?q=${encodeURIComponent(q)}`),
   places: (q: string, kind: 'address' | 'poi', city: CityPlace) =>

@@ -182,6 +182,18 @@ export function openDb(path: string): DB {
       created_at INTEGER NOT NULL
     );
 
+    -- Every notification sent, also kept here: the app shows them while open when push is not
+    -- available (Expo Go on Android, project not yet on EAS).
+    CREATE TABLE IF NOT EXISTS notifications (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title      TEXT NOT NULL,
+      body       TEXT NOT NULL,
+      url        TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, id);
+
     CREATE TABLE IF NOT EXISTS reports (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       author_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -192,7 +204,16 @@ export function openDb(path: string): DB {
       created_at  INTEGER NOT NULL
     );
   `);
+  // Columns added after the first version: also onto databases created before them.
+  addColumn(db, 'tasks', 'picked_up_at', 'INTEGER');
+  addColumn(db, 'tasks', 'owner_phone_shared', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'tasks', 'runner_phone_shared', 'INTEGER NOT NULL DEFAULT 0');
   return db;
+}
+
+function addColumn(db: DB, table: string, column: string, definition: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
 
 /** Runs `fn` in a transaction: all its writes or none. */

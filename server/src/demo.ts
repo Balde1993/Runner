@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DB, Row } from './db.ts';
 import {
-  acceptOffer, addProof, complete, confirmPayment, deliver, getTask, makeOffer, sendMessage, startTask, submitReview, answerRequest, type Ctx, type TaskEvents,
+  acceptOffer, addProof, complete, confirmPayment, deliver, getTask, makeOffer, pickUp, sendMessage, sharePhone, startTask, submitReview, answerRequest, type Ctx, type TaskEvents,
 } from './tasks.ts';
 
 /**
@@ -103,8 +103,10 @@ export function demoBots(getCtx: () => Ctx, delay = (ms: number) => ms): TaskEve
         const c = getCtx();
         const budget = Number(getTask(c.db, taskId).budget_cents ?? 0);
         if (budget > 0) addProof(c, runner, taskId, { kind: 'receipt', amountCents: Math.round(budget * 0.7), note: 'Foto simulata (runner di prova)' }, { allowNoImage: true });
+        pickUp(c, runner, taskId);
+        sharePhone(c, runner, taskId, true);
       });
-      later(16000, 'consegna del bot', () => {
+      later(20000, 'consegna del bot', () => {
         const c = getCtx();
         addProof(c, runner, taskId, { kind: 'delivery', note: 'Consegnato alla porta (runner di prova)' }, { allowNoImage: true });
         deliver(c, runner, taskId);

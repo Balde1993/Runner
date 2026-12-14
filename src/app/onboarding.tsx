@@ -47,7 +47,7 @@ export default function Onboarding() {
         </>
       ) : (
         <>
-          <P>Il telefono verificato è obbligatorio per pubblicare e per candidarsi. Non è mai visibile agli altri.</P>
+          <P>Il telefono verificato è obbligatorio per pubblicare e per candidarsi. Nessuno lo vede, a meno che tu non decida di condividerlo con il runner o l’utente di un task.</P>
           <Field label="Numero di cellulare" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="333 123 4567" autoComplete="tel" textContentType="telephoneNumber" editable={!sent} />
           {sent ? (
             <>

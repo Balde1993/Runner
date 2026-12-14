@@ -39,9 +39,13 @@ export function createPusher(env: NodeJS.ProcessEnv = process.env): Pusher {
   };
 }
 
-/** A `notify(user, title, body, url)` that sends to every device of the account. */
-export function createNotifier(db: DB, pusher: Pusher | undefined) {
+/**
+ * A `notify(user, title, body, url)`: kept in the account's notifications (the app reads them while
+ * open) and sent as push to every device of the account.
+ */
+export function createNotifier(db: DB, pusher: Pusher | undefined, now: () => number = Date.now) {
   return (userId: string, title: string, body: string, url: string) => {
+    db.prepare('INSERT INTO notifications (user_id, title, body, url, created_at) VALUES (?, ?, ?, ?, ?)').run(userId, title, body, url, now());
     if (!pusher) return;
     const tokens = db.prepare('SELECT token FROM push_tokens WHERE user_id = ?').all(userId) as { token: string }[];
     if (!tokens.length) return;

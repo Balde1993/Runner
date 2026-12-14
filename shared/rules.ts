@@ -17,6 +17,8 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
 };
 
 export const ACTIVE_STATUSES: TaskStatus[] = ['open', 'assigned', 'in_progress', 'delivered', 'disputed'];
+/** User and chosen runner can share their phone numbers from acceptance until the task closes. */
+export const CONTACT_STATUSES: TaskStatus[] = ['assigned', 'in_progress', 'delivered', 'disputed'];
 
 export const CATEGORIES = [
   { id: 'spesa', label: 'Spesa' },

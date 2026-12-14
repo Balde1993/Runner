@@ -47,7 +47,7 @@ const ctx: Ctx = {
   now: Date.now,
   payments: createProvider(),
   feePct: Number(process.env.PLATFORM_FEE_PCT ?? DEFAULT_PLATFORM_FEE_PCT),
-  notify: createNotifier(db, createPusher()),
+  notify: createNotifier(db, createPusher(), Date.now),
   events: {},
 };
 if (demo) ctx.events = demoBots(() => ctx);

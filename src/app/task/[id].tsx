@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, Linking, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { OfferView, TaskView } from '@shared/types';
 import { api, errorText } from '@/api/client';
@@ -58,6 +58,10 @@ export default function TaskScreen() {
 
       {t.role !== 'owner' ? <PersonCard label="Pubblicato da" id={t.owner.id} name={t.owner.name} rating={<RatingText r={t.owner.asUser} />} /> : null}
       {t.role === 'owner' && t.runner ? <PersonCard label="Runner" id={t.runner.id} name={t.runner.name} rating={<RatingText r={t.runner.asRunner} />} /> : null}
+      {t.role === 'owner' && t.status === 'in_progress' ? (
+        <Small>{t.pickedUpAt ? `Ritirato alle ${when(t.pickedUpAt)}: il runner sta arrivando.` : `Il runner è partito alle ${when(t.startedAt ?? 0)}.`}</Small>
+      ) : null}
+      {t.contact ? <ContactCard t={t} act={act} busy={busy} /> : null}
 
       {t.dispute ? (
         <Card style={{ borderColor: '#f0c4bd', backgroundColor: C.redSoft }}>
@@ -108,6 +112,47 @@ function report(taskId: string) {
     { text: 'Annulla', style: 'cancel' },
     { text: 'Segnala', onPress: () => api.report('task', taskId, 'Segnalato dall’app come vietato o inappropriato').then(() => Alert.alert('Grazie', 'Segnalazione inviata.')).catch((e) => Alert.alert('Non inviata', errorText(e))) },
   ]);
+}
+
+/**
+ * "Contatta il runner / l'utente": each party chooses whether to give their number; the other can
+ * then call, text or write on WhatsApp. Only between acceptance and the end of the task.
+ */
+function ContactCard({ t, act, busy }: { t: TaskView; act: ActProps['act']; busy: boolean }) {
+  const c = t.contact!;
+  const who = t.role === 'owner' ? 'il runner' : 'l’utente';
+  const contact = () => {
+    const n = c.otherPhone!;
+    const open = (url: string) => Linking.openURL(url).catch(() => Alert.alert('Non disponibile', 'Su questo telefono non si può aprire.'));
+    Alert.alert(`Contatta ${c.otherName}`, n, [
+      { text: 'Chiama', onPress: () => open(`tel:${n}`) },
+      { text: 'WhatsApp', onPress: () => open(`https://wa.me/${n.replace(/\D/g, '')}`) },
+      // Android shows at most three buttons.
+      { text: 'Annulla', style: 'cancel' },
+    ]);
+  };
+  const toggle = (share: boolean) => act(() => api.shareContact(t.id, share));
+  return (
+    <Card>
+      <H2>Contatti</H2>
+      {c.otherPhone ? (
+        <Button label={`Contatta ${who}`} onPress={contact} />
+      ) : (
+        <Small>{c.otherName} non ha condiviso il numero: scrivigli in chat.</Small>
+      )}
+      {c.myPhoneShared ? (
+        <View style={{ gap: 6 }}>
+          <Small>{c.otherName} vede il tuo numero fino alla chiusura del task.</Small>
+          <Button label="Smetti di condividere il mio numero" variant="ghost" busy={busy} onPress={() => toggle(false)} />
+        </View>
+      ) : (
+        <Button label={`Condividi il mio numero con ${c.otherName}`} variant="outline" busy={busy}
+          onPress={() => Alert.alert('Condividere il numero?', `${c.otherName} potrà chiamarti o scriverti fino alla chiusura del task.`, [
+            { text: 'Annulla', style: 'cancel' }, { text: 'Condividi', onPress: () => toggle(true) },
+          ])} />
+      )}
+    </Card>
+  );
 }
 
 function PersonCard({ label, id, name, rating }: { label: string; id: string; name: string; rating: ReactNode }) {
@@ -277,7 +322,17 @@ function RunnerActions({ t, busy, act, confirmAct }: ActProps) {
           ) : <Small>Nessun acquisto previsto per questo task.</Small>}
         </Card>
         <Card>
-          <H2>2. Consegna</H2>
+          <H2>2. Ritiro</H2>
+          {t.pickedUpAt ? <P>Ritirato alle {when(t.pickedUpAt)} ✓</P> : (
+            <>
+              <Small>Quando hai tutto con te, avvisa l’utente che stai arrivando.</Small>
+              <Button label="Ho ritirato tutto" variant="outline" busy={busy} disabled={needsReceipt && !hasReceipt}
+                onPress={() => act(() => api.pickUp(t.id))} />
+            </>
+          )}
+        </Card>
+        <Card>
+          <H2>3. Consegna</H2>
           {hasDelivery ? <P>Prova di consegna caricata ✓</P> : (
             <>
               <Button label="Fotografa la consegna" variant="outline" disabled={busy} onPress={() => uploadProof('delivery')} />
@@ -293,7 +348,7 @@ function RunnerActions({ t, busy, act, confirmAct }: ActProps) {
             </>
           )}
         </Card>
-        <Button label="3. Segna come consegnato" disabled={busy || !hasDelivery || (needsReceipt && !hasReceipt)} onPress={() => act(() => api.deliver(t.id))} />
+        <Button label="4. Segna come consegnato" disabled={busy || !hasDelivery || (needsReceipt && !hasReceipt)} onPress={() => act(() => api.deliver(t.id))} />
         {!hasReceipt ? <Button label="Rinuncia al task" variant="danger" onPress={() => confirmAct('Rinunciare?', 'Il task torna aperto alle offerte. Puoi rinunciare solo prima di aver comprato.', 'Rinuncia', () => api.cancel(t.id))} /> : null}
       </>
     );

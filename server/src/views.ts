@@ -1,5 +1,5 @@
-import { captureAmount, DISPUTE_WINDOW_MS, AUTO_CAPTURE_MS, platformFee, REVIEW_WINDOW_MS, type Category, type TaskStatus } from '../../shared/rules.ts';
-import type { Me, MessageView, OfferView, PaymentView, ProofView, PublicUser, ReviewView, TaskRole, TaskSummary, TaskView } from '../../shared/types.ts';
+import { captureAmount, CONTACT_STATUSES, DISPUTE_WINDOW_MS, AUTO_CAPTURE_MS, platformFee, REVIEW_WINDOW_MS, type Category, type TaskStatus } from '../../shared/rules.ts';
+import type { ContactView, Me, MessageView, OfferView, PaymentView, ProofView, PublicUser, ReviewView, TaskRole, TaskSummary, TaskView } from '../../shared/types.ts';
 import type { DB, Row } from './db.ts';
 
 /** Builds the API's views from rows. What each person may see is decided here. */
@@ -208,6 +208,8 @@ export function taskView(db: DB, t: Row, me: string, now: number, feePct: number
     money,
     proofs,
     startedAt: t.started_at === null ? null : Number(t.started_at),
+    pickedUpAt: t.picked_up_at === null ? null : Number(t.picked_up_at),
+    contact: contactView(db, t, s.role),
     deliveredAt,
     completedAt: t.completed_at === null ? null : Number(t.completed_at),
     autoCaptureAt: s.status === 'delivered' && deliveredAt !== null ? deliveredAt + AUTO_CAPTURE_MS : null,
@@ -216,5 +218,22 @@ export function taskView(db: DB, t: Row, me: string, now: number, feePct: number
     canReview: party && reviewable && !myReviewRow && closedAt + REVIEW_WINDOW_MS > now,
     canDispute: party && s.status === 'delivered' && deliveredAt !== null && now - deliveredAt <= DISPUTE_WINDOW_MS,
     chatWith: chatWith.map((c) => ({ ...c, unread: unread(c.id) })),
+  };
+}
+
+/**
+ * Phone numbers between the user and the chosen runner: each decides whether to share theirs, and
+ * sees the other's only if shared, from acceptance until the task closes.
+ */
+function contactView(db: DB, t: Row, role: TaskRole): ContactView | null {
+  if ((role !== 'owner' && role !== 'runner') || !t.runner_id || !CONTACT_STATUSES.includes(t.status as TaskStatus)) return null;
+  const otherId = String(role === 'owner' ? t.runner_id : t.owner_id);
+  const mineShared = (role === 'owner' ? t.owner_phone_shared : t.runner_phone_shared) === 1;
+  const otherShared = (role === 'owner' ? t.runner_phone_shared : t.owner_phone_shared) === 1;
+  const other = db.prepare('SELECT display_name, phone, phone_verified FROM users WHERE id = ?').get(otherId) as Row | undefined;
+  return {
+    myPhoneShared: mineShared,
+    otherName: shortName((other?.display_name as string | null) ?? null),
+    otherPhone: otherShared && other?.phone_verified === 1 ? String(other.phone) : null,
   };
 }

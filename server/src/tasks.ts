@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  cancelOutcome, captureAmount, checkContent, contentMessage, DISPUTE_WINDOW_MS, isCategory, MAX_BUDGET_CENTS, MAX_FEE_CENTS, MIN_FEE_CENTS,
+  cancelOutcome, captureAmount, checkContent, CONTACT_STATUSES, contentMessage, DISPUTE_WINDOW_MS, isCategory, MAX_BUDGET_CENTS, MAX_FEE_CENTS, MIN_FEE_CENTS,
   platformFee, redactContacts, REVIEW_WINDOW_MS, type Canceller, type TaskStatus,
 } from '../../shared/rules.ts';
 import type { ProofKind } from '../../shared/types.ts';
@@ -130,6 +130,9 @@ export async function makeOffer(ctx: Ctx, runnerId: string, taskId: string, b: {
   const message = str(b.message, 'Messaggio', 1, 300, false);
   const msg = message ? redactContacts(message) : null;
 
+  // "Accetta subito": the first offer at the maximum fee takes the task (spec, Offerte).
+  const takes = t.instant_accept === 1 && fee === Number(t.max_fee_cents);
+  const name = shortName(u.display_name as string | null);
   const existing = db.prepare('SELECT id FROM offers WHERE task_id = ? AND runner_id = ?').get(taskId, runnerId) as Row | undefined;
   let offerId: number;
   if (existing) {
@@ -138,12 +141,12 @@ export async function makeOffer(ctx: Ctx, runnerId: string, taskId: string, b: {
   } else {
     offerId = Number(db.prepare("INSERT INTO offers (task_id, runner_id, fee_cents, eta_at, message, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?)")
       .run(taskId, runnerId, fee, eta, msg, now, now).lastInsertRowid);
-    ctx.notify(String(t.owner_id), 'Nuova offerta', `${shortName(u.display_name as string | null)} si è candidato per ${title(t)}.`, url(t));
+    if (!takes) ctx.notify(String(t.owner_id), 'Nuova offerta', `${name} si è candidato per ${title(t)}.`, url(t));
   }
   ctx.events.offerMade?.(taskId, offerId);
-  // "Accetta subito": the first offer at the maximum fee takes the task (spec, Offerte).
-  if (t.instant_accept === 1 && fee === Number(t.max_fee_cents)) {
+  if (takes) {
     await acceptOffer(ctx, String(t.owner_id), taskId, offerId, Number(t.budget_cents ?? 0));
+    ctx.notify(String(t.owner_id), 'Un runner ha accettato il tuo task', `${name} ha accettato ${title(t)}. Autorizza il pagamento per farlo partire.`, url(t));
   }
   return offerId;
 }
@@ -250,7 +253,37 @@ export function startTask(ctx: Ctx, runnerId: string, taskId: string) {
   if (status(t) !== 'assigned') throw new Fail(409, 'wrong_state', 'Il task non è in attesa di partenza.');
   if (!mainAuthorized(ctx.db, taskId)) throw new Fail(409, 'not_paid', 'Aspetta che l’utente autorizzi il pagamento.');
   ctx.db.prepare("UPDATE tasks SET status = 'in_progress', started_at = ? WHERE id = ?").run(ctx.now(), taskId);
-  ctx.notify(String(t.owner_id), 'Il runner è partito', `${title(t)} è in corso.`, url(t));
+  ctx.notify(String(t.owner_id), 'Il runner è partito', `${shortName(getUser(ctx.db, runnerId).display_name as string | null)} sta andando a fare ${title(t)}.`, url(t));
+}
+
+/** The runner has the goods (bought or collected) and is on the way to the delivery address. */
+export function pickUp(ctx: Ctx, runnerId: string, taskId: string) {
+  const t = getTask(ctx.db, taskId);
+  if (t.runner_id !== runnerId) throw new Fail(403, 'forbidden', 'Non sei il runner di questo task.');
+  if (status(t) !== 'in_progress') throw new Fail(409, 'wrong_state', 'Puoi segnare il ritiro solo con il task in corso.');
+  if (t.picked_up_at !== null) return;
+  ctx.db.prepare('UPDATE tasks SET picked_up_at = ? WHERE id = ?').run(ctx.now(), taskId);
+  ctx.notify(String(t.owner_id), 'Ritirato', `${shortName(getUser(ctx.db, runnerId).display_name as string | null)} ha ritirato ${title(t)} e sta arrivando.`, url(t));
+}
+
+/**
+ * The user or the chosen runner shares their phone number with the other party (or stops). Only
+ * after acceptance and until the task closes: before, contacts are hidden (spec, Chat).
+ */
+export function sharePhone(ctx: Ctx, userId: string, taskId: string, share: unknown) {
+  const t = getTask(ctx.db, taskId);
+  const col = t.owner_id === userId ? 'owner_phone_shared' : t.runner_id === userId ? 'runner_phone_shared' : null;
+  if (!col) throw new Fail(403, 'forbidden', 'Puoi condividere il numero solo sui tuoi task.');
+  if (!CONTACT_STATUSES.includes(status(t))) throw new Fail(409, 'wrong_state', 'Il numero si condivide dopo l’accettazione e fino alla chiusura del task.');
+  if (typeof share !== 'boolean') throw new Fail(400, 'invalid_field', 'Valore non valido.');
+  const u = getUser(ctx.db, userId);
+  if (share) requirePhone(u);
+  if ((t[col] === 1) === share) return;
+  ctx.db.prepare(`UPDATE tasks SET ${col} = ? WHERE id = ?`).run(share ? 1 : 0, taskId);
+  if (share) {
+    const other = String(col === 'owner_phone_shared' ? t.runner_id : t.owner_id);
+    ctx.notify(other, 'Numero condiviso', `${shortName(u.display_name as string | null)} ti ha dato il suo numero per ${title(t)}: puoi chiamarlo dal task.`, url(t));
+  }
 }
 
 export function addProof(ctx: Ctx, runnerId: string, taskId: string, b: { kind: unknown; imageId?: unknown; amountCents?: unknown; note?: unknown }, opts: { allowNoImage?: boolean } = {}) {
@@ -282,7 +315,7 @@ export function deliver(ctx: Ctx, runnerId: string, taskId: string) {
   const has = (k: ProofKind) => !!db.prepare('SELECT 1 FROM proofs WHERE task_id = ? AND kind = ?').get(taskId, k);
   if (authorizedBudget(db, taskId) > 0 && !has('receipt')) throw new Fail(409, 'receipt_required', 'Carica prima la foto dello scontrino e l’importo.');
   if (!has('delivery') && !has('wait')) throw new Fail(409, 'delivery_required', 'Carica la foto della consegna, oppure registra l’attesa se l’utente non è reperibile.');
-  db.prepare("UPDATE tasks SET status = 'delivered', delivered_at = ? WHERE id = ?").run(ctx.now(), taskId);
+  db.prepare("UPDATE tasks SET status = 'delivered', delivered_at = ?, picked_up_at = COALESCE(picked_up_at, ?) WHERE id = ?").run(ctx.now(), ctx.now(), taskId);
   ctx.notify(String(t.owner_id), 'Consegnato', `${title(t)} è stato consegnato. Conferma, oppure il pagamento partirà da solo tra 24 ore.`, url(t));
   ctx.events.delivered?.(taskId);
 }
@@ -321,7 +354,7 @@ export async function cancelTask(ctx: Ctx, userId: string, taskId: string) {
     tx(db, () => {
       db.prepare("UPDATE offers SET status = 'withdrawn', updated_at = ? WHERE id = ?").run(now, t.accepted_offer_id);
       db.prepare("UPDATE offers SET status = 'active', updated_at = ? WHERE task_id = ? AND status = 'closed'").run(now, taskId);
-      db.prepare("UPDATE tasks SET status = 'open', runner_id = NULL, accepted_offer_id = NULL, started_at = NULL WHERE id = ?").run(taskId);
+      db.prepare("UPDATE tasks SET status = 'open', runner_id = NULL, accepted_offer_id = NULL, started_at = NULL, picked_up_at = NULL, owner_phone_shared = 0, runner_phone_shared = 0 WHERE id = ?").run(taskId);
       db.prepare('DELETE FROM proofs WHERE task_id = ?').run(taskId);
     });
     ctx.notify(String(t.owner_id), 'Il runner si è ritirato', `${title(t)} è di nuovo aperto alle offerte. Nessun addebito.`, url(t));
