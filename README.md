@@ -56,6 +56,7 @@ npm run server:test
 
 - PayPal Commerce Platform: approvazione come partner e prova dell'adattatore in sandbox (`server/src/payments.ts`, non ancora provato).
 - Invio reale degli SMS di verifica.
+- Ricerca di comuni, indirizzi e attività: oggi usa il server pubblico di Photon (OpenStreetMap), adatto solo allo sviluppo. In produzione serve un'istanza propria (`PHOTON_URL`) oppure Google Places, che conosce più negozi (`server/src/places.ts`).
 - Verifica dell'identità dei runner e articoli con limite d'età (tabacco, alcolici), oggi bloccati.
 - Client OAuth di Google e build EAS per l'accesso con Google.
 - Pannello di amministrazione per contestazioni e segnalazioni (oggi c'è solo la rotta `/admin/disputes/:id/resolve`).

@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
-import type { ChatThread, Me, MessageView, PublicUser, ReviewView, TaskSummary, TaskView } from '@shared/types';
+import type { ChatThread, CityPlace, Me, Place, MessageView, PublicUser, ReviewView, TaskSummary, TaskView } from '@shared/types';
 
 export class ApiError extends Error {
   status: number;
@@ -109,6 +109,10 @@ export const api = {
   user: (id: string) => request<{ user: PublicUser; reviews: ReviewView[] }>('GET', `/users/${id}`),
   reply: (reviewId: number, text: string) => request<{ ok: true }>('POST', `/reviews/${reviewId}/reply`, { text }),
   report: (objectType: 'task' | 'user' | 'message' | 'review', objectId: string, reason: string) => request<{ ok: true }>('POST', '/reports', { objectType, objectId, reason }),
+
+  cities: (q: string) => request<{ results: CityPlace[] }>('GET', `/places/cities?q=${encodeURIComponent(q)}`),
+  places: (q: string, kind: 'address' | 'poi', city: CityPlace) =>
+    request<{ results: Place[] }>('GET', `/places/search?kind=${kind}&q=${encodeURIComponent(q)}&city=${encodeURIComponent(city.name)}&lat=${city.lat}&lon=${city.lon}&bbox=${city.bbox.join(',')}`),
 };
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Qualcosa è andato storto. Riprova.');

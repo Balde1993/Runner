@@ -117,6 +117,29 @@ export interface ReviewView {
 /** How the signed-in person relates to a task. */
 export type TaskRole = 'owner' | 'runner' | 'candidate' | 'viewer';
 
+/** A town (comune) picked in the task form. `bbox`: [minLon, minLat, maxLon, maxLat]. */
+export interface CityPlace {
+  name: string;
+  province: string | null;
+  lat: number;
+  lon: number;
+  bbox: [number, number, number, number];
+}
+
+/** An address or a business found by the autocomplete. */
+export interface Place {
+  /** The business's name; null for a plain address. */
+  name: string | null;
+  street: string | null;
+  number: string | null;
+  /** Ready to show and to store: "Via Dante 3, 20123 Milano". */
+  address: string;
+  lat: number;
+  lon: number;
+  /** For businesses, the kind in OpenStreetMap terms: pharmacy, supermarket… */
+  kind?: string | null;
+}
+
 export interface TaskSummary {
   id: string;
   title: string;

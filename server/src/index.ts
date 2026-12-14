@@ -12,6 +12,7 @@ import { openDb } from './db.ts';
 import { demoBots, seedDemo } from './demo.ts';
 import { audiencesFromEnv, createIdTokenVerifier } from './oidc.ts';
 import { createProvider } from './payments.ts';
+import { createPhotonPlaces } from './places.ts';
 import { createNotifier, createPusher } from './push.ts';
 import { runJobs, type Ctx } from './tasks.ts';
 
@@ -61,6 +62,7 @@ app.route('/', createApp({
   sms,
   demo,
   adminToken: process.env.ADMIN_TOKEN,
+  places: createPhotonPlaces(),
 }));
 
 // Deadlines and automatic captures, every minute.

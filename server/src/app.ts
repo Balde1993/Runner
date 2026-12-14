@@ -6,6 +6,7 @@ import { ACTIVE_STATUSES } from '../../shared/rules.ts';
 import type { ChatThread } from '../../shared/types.ts';
 import type { DB, Row } from './db.ts';
 import { IdTokenError, type Identity, type VerifyIdToken } from './oidc.ts';
+import type { PlacesProvider } from './places.ts';
 import { isPushToken, MAX_DEVICES } from './push.ts';
 import {
   acceptOffer, addProof, answerRequest, cancelTask, complete, confirmPayment, createTask, deliver, Fail, getTask, makeOffer, openDispute,
@@ -34,6 +35,8 @@ export interface Deps {
   demo: boolean;
   /** Admin routes (disputes) need this in the X-Admin-Token header. Unset: no admin routes. */
   adminToken?: string;
+  /** Autocomplete of towns, addresses and businesses. Unset: the /places routes answer 503. */
+  places?: PlacesProvider;
 }
 
 type Env = { Variables: { userId: string; tokenHash: string } };
@@ -60,7 +63,7 @@ export function normPhone(v: unknown): string | null {
 
 const normEmail = (v: unknown) => (typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()) ? v.trim().toLowerCase() : null);
 
-export function createApp({ ctx, secret, uploadsDir, verifyIdToken, sms, demo, adminToken }: Deps) {
+export function createApp({ ctx, secret, uploadsDir, verifyIdToken, sms, demo, adminToken, places }: Deps) {
   const { db } = ctx;
   const app = new Hono<Env>();
   mkdirSync(uploadsDir, { recursive: true });
@@ -140,7 +143,29 @@ export function createApp({ ctx, secret, uploadsDir, verifyIdToken, sms, demo, a
     c.set('tokenHash', th);
     await next();
   };
-  for (const p of ['/auth/logout', '/me', '/me/*', '/push/*', '/tasks', '/tasks/*', '/payments/*', '/messages/*', '/chats', '/users/*', '/reviews/*', '/reports'] as const) app.use(p, requireUser);
+  for (const p of ['/auth/logout', '/me', '/me/*', '/push/*', '/tasks', '/tasks/*', '/payments/*', '/messages/*', '/chats', '/users/*', '/reviews/*', '/reports', '/places/*'] as const) app.use(p, requireUser);
+
+  // Autocomplete for the task form: the town first, then addresses or businesses inside it.
+  const placesCall = async <T>(c: Context<Env>, fn: (p: PlacesProvider, q: string) => Promise<T[]>) => {
+    const q = (c.req.query('q') ?? '').trim().slice(0, 100);
+    if (q.length < 2) return c.json({ results: [] });
+    if (!places) return c.json({ error: 'places_unavailable', message: 'Ricerca indirizzi non disponibile.' }, 503);
+    try {
+      return c.json({ results: await fn(places, q) });
+    } catch (e) {
+      console.error('Ricerca indirizzi non riuscita:', e);
+      return c.json({ error: 'places_failed', message: 'Ricerca indirizzi non riuscita: scrivilo a mano o riprova.' }, 502);
+    }
+  };
+  app.get('/places/cities', (c) => placesCall(c, (p, q) => p.cities(q)));
+  app.get('/places/search', (c) => {
+    const kind = c.req.query('kind') === 'poi' ? 'poi' : 'address';
+    const lat = Number(c.req.query('lat')), lon = Number(c.req.query('lon'));
+    const bbox = (c.req.query('bbox') ?? '').split(',').map(Number);
+    if (bbox.length !== 4 || ![...bbox, lat, lon].every(Number.isFinite)) throw new Fail(400, 'city_required', 'Scegli prima il comune.');
+    const city = { name: c.req.query('city') ?? '', province: null, lat, lon, bbox: bbox as [number, number, number, number] };
+    return placesCall(c, (p, q) => p.search(q, kind, city));
+  });
 
   app.post('/auth/logout', (c) => {
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(c.get('tokenHash'));
